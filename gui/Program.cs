@@ -1,14 +1,21 @@
-// MITNA 盖章机 — MITNA 1.0 watermark GUI (WinForms, .NET Framework 4.x, C# 5)
+// MITNA 盖章机 (MITNA Seal Machine) — WinForms, .NET Framework 4.x, C# 5
 // 拖入源代码文件/文件夹 → 自动注入许可头 + 金丝雀令牌 → 输出 zip（或原地改写）
-// 纯本地运行，不联网、不调用任何 AI。编译：见同目录 build.ps1
+// 纯本地运行，不联网、不调用任何 AI。
+// 配色取自 MITNA logo：主色 #00E2FF，描边/深底 #002F36。
+// 字体：Lexend Zetta（内嵌，英文/数字），系统语言非拉丁文字自动回退到系统字体。
+// 界面语言：按系统 UI 语言自动切换（zh / en / fr / ru / es / ar，其余回退英文）。
 
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -17,11 +24,158 @@ using System.Windows.Forms;
 
 namespace MitnaSealGui
 {
+    // ───────────────────────────── 多语言 ─────────────────────────────
+
+    public static class Loc
+    {
+        // 顺序：zh, en, fr, ru, es, ar
+        static readonly string[] Langs = { "zh", "en", "fr", "ru", "es", "ar" };
+        public static string Lang = "en";
+
+        static readonly Dictionary<string, string[]> T = new Dictionary<string, string[]>
+        {
+            { "win", new[]{ "MITNA 盖章机 1.0", "MITNA Seal Machine 1.0", "MITNA Scelleur 1.0", "MITNA Штамп 1.0", "MITNA Selladora 1.0", "MITNA ماكينة الختم 1.0" } },
+            { "app", new[]{ "盖章机", "Seal Machine", "Scelleur", "Штамп", "Selladora", "ماكينة الختم" } },
+            { "sub1", new[]{ "把源代码文件或文件夹拖进来，松手即自动盖章", "Drop source files or folders — release to seal automatically", "Glissez vos fichiers ou dossiers — relâchez pour sceller", "Залейте файлы или папки с кодом — отпустите, чтобы поставить штамп", "Arrastra archivos o carpetas de código fuente: suelta para sellar", "اسحب ملفات أو مجلدات الشيفرة هنا وأفلتها للختم تلقائيًا" } },
+            { "sub2", new[]{ "纯本地运行 · 不联网 · 不调用 AI", "Runs locally · No network · No AI", "100 % local · Sans réseau · Sans IA", "Только локально · Без сети · Без ИИ", "100 % local · Sin red · Sin IA", "يعمل محليًا · بلا إنترنت · بدون ذكاء اصطناعي" } },
+            { "drop_main", new[]{ "拖到这里", "Drop here", "Déposez ici", "Перетащите сюда", "Suelta aquí", "أفلت هنا" } },
+            { "drop_sub", new[]{ "支持文件夹、多个文件；松开鼠标立即盖章", "Folders or multiple files; release the mouse to seal", "Dossiers ou plusieurs fichiers ; relâchez pour sceller", "Папки или несколько файлов; отпустите мышь — штамп готов", "Carpetas o varios archivos; suelta el ratón para sellar", "مجلدات أو عدة ملفات؛ أفلت الفأرة للختم فورًا" } },
+            { "drop_click", new[]{ "或点击此处选择文件夹", "or click here to choose a folder", "ou cliquez ici pour choisir un dossier", "или нажмите здесь, чтобы выбрать папку", "o haz clic aquí para elegir una carpeta", "أو انقر هنا لاختيار مجلد" } },
+            { "holder", new[]{ "版权署名", "Copyright", "Auteur", "Автор", "Titular", "صاحب الحقوق" } },
+            { "holder_hint", new[]{ "（写进版权行的名字，网名也行）", "(name in the copyright line; a nickname is fine)", "(nom ou pseudo dans la ligne copyright)", "(имя в строке копирайта; можно ник)", "(nombre o seudónimo en la línea copyright)", "(الاسم في سطر حقوق النشر؛ يمكن اسم مستعار)" } },
+            { "site", new[]{ "网站地址", "Site URL", "Site web", "Адрес сайта", "Sitio web", "عنوان الموقع" } },
+            { "site_ph", new[]{ "（可选，例如 https://example.com）", "(optional, e.g. https://example.com)", "(facultatif, ex. https://example.com)", "(необязательно, напр. https://example.com)", "(opcional, p. ej. https://example.com)", "(اختياري، مثل https://example.com)" } },
+            { "chk_inplace", new[]{ "直接改写原文件（不勾选 = 输出 zip，原件不动）", "Modify original files (unchecked = output zip, originals untouched)", "Modifier les originaux (décoché = zip, originaux intacts)", "Изменять исходные файлы (снято = создать zip, оригиналы не тронуты)", "Modificar los originales (sin marcar = generar zip, originales intactos)", "تعديل الملفات الأصلية (بدون تحديد = إخراج zip دون المساس بالأصل)" } },
+            { "chk_signals", new[]{ "同时生成 mitna-signals 信号文件与 MITNA-PROVENANCE.json", "Also write mitna-signals files and MITNA-PROVENANCE.json", "Générer aussi mitna-signals et MITNA-PROVENANCE.json", "Также создать mitna-signals и MITNA-PROVENANCE.json", "Generar también mitna-signals y MITNA-PROVENANCE.json", "إنشاء ملفات mitna-signals وMITNA-PROVENANCE.json أيضًا" } },
+            { "btn_files", new[]{ "选择文件…", "Choose files…", "Choisir des fichiers…", "Выбрать файлы…", "Elegir archivos…", "اختيار ملفات…" } },
+            { "btn_folder", new[]{ "选择文件夹…", "Choose folder…", "Choisir un dossier…", "Выбрать папку…", "Elegir carpeta…", "اختيار مجلد…" } },
+            { "btn_open", new[]{ "打开输出位置", "Open output location", "Ouvrir l'emplacement", "Открыть результат", "Abrir ubicación de salida", "فتح موقع الإخراج" } },
+            { "log", new[]{ "日志", "Log", "Journal", "Журнал", "Registro", "السجل" } },
+            { "filter", new[]{ "代码文件|*.py;*.js;*.ts;*.tsx;*.jsx;*.java;*.cs;*.c;*.cpp;*.h;*.hpp;*.go;*.rs;*.html;*.css;*.md;*.bat;*.ps1;*.sh;*.vb;*.kt;*.swift;*.lua;*.sql;*.xml|所有文件|*.*", "Code files|*.py;*.js;*.ts;*.tsx;*.jsx;*.java;*.cs;*.c;*.cpp;*.h;*.hpp;*.go;*.rs;*.html;*.css;*.md;*.bat;*.ps1;*.sh;*.vb;*.kt;*.swift;*.lua;*.sql;*.xml|All files|*.*", "Fichiers de code|*.py;*.js;*.ts;*.tsx;*.jsx;*.java;*.cs;*.c;*.cpp;*.h;*.hpp;*.go;*.rs;*.html;*.css;*.md;*.bat;*.ps1;*.sh;*.vb;*.kt;*.swift;*.lua;*.sql;*.xml|Tous les fichiers|*.*", "Файлы кода|*.py;*.js;*.ts;*.tsx;*.jsx;*.java;*.cs;*.c;*.cpp;*.h;*.hpp;*.go;*.rs;*.html;*.css;*.md;*.bat;*.ps1;*.sh;*.vb;*.kt;*.swift;*.lua;*.sql;*.xml|Все файлы|*.*", "Archivos de código|*.py;*.js;*.ts;*.tsx;*.jsx;*.java;*.cs;*.c;*.cpp;*.h;*.hpp;*.go;*.rs;*.html;*.css;*.md;*.bat;*.ps1;*.sh;*.vb;*.kt;*.swift;*.lua;*.sql;*.xml|Todos los archivos|*.*", "ملفات الشيفرة|*.py;*.js;*.ts;*.tsx;*.jsx;*.java;*.cs;*.c;*.cpp;*.h;*.hpp;*.go;*.rs;*.html;*.css;*.md;*.bat;*.ps1;*.sh;*.vb;*.kt;*.swift;*.lua;*.sql;*.xml|كل الملفات|*.*" } },
+            { "dlg_files", new[]{ "选择要盖章的源代码文件（可多选）", "Choose source files to seal (multi-select)", "Choisir les fichiers source à sceller (sélection multiple)", "Выберите файлы исходного кода (можно несколько)", "Elige archivos de código fuente (selección múltiple)", "اختر ملفات الشيفرة المراد ختمها (اختيار متعدد)" } },
+            { "dlg_folder", new[]{ "选择要盖章的项目文件夹", "Choose the project folder to seal", "Choisir le dossier du projet à sceller", "Выберите папку проекта", "Elige la carpeta del proyecto", "اختر مجلد المشروع" } },
+            { "canary", new[]{ "主金丝雀: ", "Master canary: ", "Canari principal : ", "Главный маркер: ", "Canario principal: ", "العلامة الرئيسية: " } },
+            { "scanned", new[]{ "已扫描 {0} 个文件：盖章 {1}，已盖过 {2}，其余原样保留", "Scanned {0} files: sealed {1}, already sealed {2}, rest untouched", "{0} fichiers analysés : scellés {1}, déjà scellés {2}, reste intact", "Просканировано {0} файлов: проштамповано {1}, уже было {2}, остальные без изменений", "{0} archivos analizados: sellados {1}, ya sellados {2}, resto intacto", "تم فحص {0} ملفًا: خُتم {1}، مختوم مسبقًا {2}، والباقي كما هو" } },
+            { "scanned2", new[]{ "已扫描 {0} 个文件：盖章 {1}，已盖过 {2}", "Scanned {0} files: sealed {1}, already sealed {2}", "{0} fichiers analysés : scellés {1}, déjà scellés {2}", "Просканировано {0} файлов: проштамповано {1}, уже было {2}", "{0} archivos analizados: sellados {1}, ya sellados {2}", "تم فحص {0} ملفًا: خُتم {1}، مختوم مسبقًا {2}" } },
+            { "signals_zip", new[]{ "已附带 mitna-signals/ 信号文件与 MITNA-PROVENANCE.json 溯源清单", "Bundled mitna-signals/ files and MITNA-PROVENANCE.json", "Fichiers mitna-signals/ et MITNA-PROVENANCE.json inclus", "Добавлены файлы mitna-signals/ и MITNA-PROVENANCE.json", "Incluidos mitna-signals/ y MITNA-PROVENANCE.json", "أُرفقت ملفات mitna-signals/ وMITNA-PROVENANCE.json" } },
+            { "signals_inplace", new[]{ "mitna-signals/ 与 MITNA-PROVENANCE.json 已写入: {0}", "mitna-signals/ and MITNA-PROVENANCE.json written to: {0}", "mitna-signals/ et MITNA-PROVENANCE.json écrits dans : {0}", "mitna-signals/ и MITNA-PROVENANCE.json записаны в: {0}", "mitna-signals/ y MITNA-PROVENANCE.json escritos en: {0}", "كُتبت mitna-signals/ وMITNA-PROVENANCE.json في: {0}" } },
+            { "skip_read", new[]{ "跳过（读不了）: {0} — {1}", "Skipped (unreadable): {0} — {1}", "Ignoré (illisible) : {0} — {1}", "Пропущен (не читается): {0} — {1}", "Omitido (ilegible): {0} — {1}", "تم التخطي (غير قابل للقراءة): {0} — {1}" } },
+            { "write_fail", new[]{ "写入失败: {0} — {1}", "Write failed: {0} — {1}", "Échec d'écriture : {0} — {1}", "Ошибка записи: {0} — {1}", "Error de escritura: {0} — {1}", "فشل الكتابة: {0} — {1}" } },
+            { "start", new[]{ "开始处理 {0} 项…", "Processing {0} item(s)…", "Traitement de {0} élément(s)…", "Обработка {0} элем.…", "Procesando {0} elemento(s)…", "بدء معالجة {0} عنصرًا…" } },
+            { "busy", new[]{ "正在处理中，请稍候…", "Busy — please wait…", "Traitement en cours…", "Идёт обработка, подождите…", "Procesando, espera…", "جارٍ العمل، يرجى الانتظار…" } },
+            { "done_zip", new[]{ "完成 ✔ 输出: {0}", "Done ✔ Output: {0}", "Terminé ✔ Sortie : {0}", "Готово ✔ Результат: {0}", "Hecho ✔ Salida: {0}", "تم ✔ الناتج: {0}" } },
+            { "done_inplace", new[]{ "完成 ✔ 已原地盖章: {0}", "Done ✔ Sealed in place: {0}", "Terminé ✔ Scellé sur place : {0}", "Готово ✔ Проштамповано на месте: {0}", "Hecho ✔ Sellado en el lugar: {0}", "تم ✔ خُتم في المكان: {0}" } },
+            { "err", new[]{ "出错: {0}", "Error: {0}", "Erreur : {0}", "Ошибка: {0}", "Error: {0}", "خطأ: {0}" } },
+            { "open_fail", new[]{ "打不开: {0}", "Cannot open: {0}", "Impossible d'ouvrir : {0}", "Не удалось открыть: {0}", "No se puede abrir: {0}", "تعذّر الفتح: {0}" } },
+        };
+
+        public static string S(string key)
+        {
+            string[] v;
+            if (!T.TryGetValue(key, out v)) return key;
+            int i = Array.IndexOf(Langs, Lang);
+            if (i < 0) i = 1;
+            return v[i];
+        }
+
+        public static string F(string key, params object[] args)
+        {
+            return string.Format(CultureInfo.InvariantCulture, S(key), args);
+        }
+
+        public static void Detect()
+        {
+            string two = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.ToLowerInvariant();
+            Lang = Array.IndexOf(Langs, two) >= 0 ? two : "en";
+        }
+
+        public static void Force(string v)
+        {
+            v = (v ?? "").ToLowerInvariant();
+            if (Array.IndexOf(Langs, v) >= 0) Lang = v;
+        }
+
+        // 阿拉伯语仍按 LTR 排版：整窗镜像会把 logo 和 “MITNA” 品牌字翻反；文字本身由系统 bidi 正确成型
+        public static bool Rtl { get { return false; } }
+
+        // 非拉丁文字的系统回退字体
+        public static string UiFamily
+        {
+            get
+            {
+                if (Lang == "zh") return "Microsoft YaHei UI";
+                if (Lang == "ar") return "Segoe UI";
+                return "Segoe UI";
+            }
+        }
+    }
+
+    // ───────────────────────────── 字体 ─────────────────────────────
+
+    public static class Fonts
+    {
+        public static FontFamily Lexend = null;
+        static readonly List<IntPtr> Bufs = new List<IntPtr>();
+
+        public static void Init()
+        {
+            try
+            {
+                Assembly asm = Assembly.GetExecutingAssembly();
+                using (Stream s = asm.GetManifestResourceStream("LexendZetta.ttf"))
+                {
+                    if (s == null) return;
+                    byte[] data = new byte[s.Length];
+                    int off = 0;
+                    while (off < data.Length) { int n = s.Read(data, off, data.Length - off); if (n <= 0) break; off += n; }
+                    IntPtr p = Marshal.AllocHGlobal(data.Length);
+                    Marshal.Copy(data, 0, p, data.Length);
+                    Bufs.Add(p);
+                    PrivateFontCollection pfc = new PrivateFontCollection();
+                    pfc.AddMemoryFont(p, data.Length);
+                    if (pfc.Families.Length > 0) Lexend = pfc.Families[0];
+                }
+            }
+            catch { Lexend = null; }
+        }
+
+        public static bool IsLatin(string s)
+        {
+            foreach (char c in s)
+            {
+                if (c <= 0x024F) continue;
+                if (c >= 0x2010 && c <= 0x2027) continue;
+                return false;
+            }
+            return true;
+        }
+
+        public static Font Ui(string text, float size, FontStyle style)
+        {
+            if (Lexend != null && IsLatin(text))
+            {
+                try { return new Font(Lexend, size, style); }
+                catch
+                {
+                    try { return new Font(Lexend, size); } catch { }
+                }
+            }
+            return new Font(Loc.UiFamily, size, style);
+        }
+    }
+
     static class Program
     {
         [STAThread]
         static void Main(string[] args)
         {
+            Loc.Detect();
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length - 1; i++)
+                    if (args[i] == "--lang") Loc.Force(args[i + 1]);
+            }
+            Fonts.Init();
             if (args != null && args.Length >= 3 && args[0] == "--selftest")
             {
                 string logPath = Path.Combine(args[2], "selftest-log.txt");
@@ -37,6 +191,8 @@ namespace MitnaSealGui
                     CopyDir(args[1], copyDir);
                     string inplace = core.RunInPlace(new string[] { copyDir }, "username-xusir", "https://example.com", true);
                     lines.Add("INPLACE=" + inplace);
+                    lines.Add("LANG=" + Loc.Lang);
+                    lines.Add("LEXEND=" + (Fonts.Lexend != null ? Fonts.Lexend.Name : "none"));
                     lines.Add("RESULT=OK");
                 }
                 catch (Exception ex)
@@ -56,6 +212,14 @@ namespace MitnaSealGui
             Directory.CreateDirectory(dst);
             foreach (string f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), true);
             foreach (string d in Directory.GetDirectories(src)) CopyDir(d, Path.Combine(dst, Path.GetFileName(d)));
+        }
+
+        public static FontFamily InstalledFamily(string name)
+        {
+            InstalledFontCollection ifc = new InstalledFontCollection();
+            foreach (FontFamily ff in ifc.Families)
+                if (string.Equals(ff.Name, name, StringComparison.OrdinalIgnoreCase)) return ff;
+            return SystemFonts.MessageBoxFont.FontFamily;
         }
     }
 
@@ -122,7 +286,7 @@ namespace MitnaSealGui
             string year = DateTime.Now.Year.ToString();
             string site = (siteUrl ?? "").Trim().TrimEnd('/');
             string policyUrl = site.Length > 0 ? site + "/LICENSE" : "";
-            _log("主金丝雀: " + canary);
+            _log(Loc.S("canary") + canary);
 
             string first = Path.GetFullPath(paths[0]);
             string parent = Path.GetDirectoryName(first);
@@ -166,7 +330,7 @@ namespace MitnaSealGui
                     string entryName = it[0].Replace('\\', '/');
                     byte[] data;
                     try { data = File.ReadAllBytes(it[1]); }
-                    catch (Exception ex) { _log("跳过（读不了）: " + it[1] + " — " + ex.Message); continue; }
+                    catch (Exception ex) { _log(Loc.F("skip_read", it[1], ex.Message)); continue; }
 
                     byte[] outData; string token, before, after; bool wasAlready;
                     bool changed = TryStamp(data, Path.GetFileName(it[1]), entryName, canary, holder, year,
@@ -191,8 +355,8 @@ namespace MitnaSealGui
                 WriteEntry(zip, "MITNA-PROVENANCE.json", Encoding.UTF8.GetBytes(prov));
             }
 
-            _log(string.Format("已扫描 {0} 个文件：盖章 {1}，已盖过 {2}，其余原样保留", total, stamped, already));
-            if (signals) _log("已附带 mitna-signals/ 信号文件与 MITNA-PROVENANCE.json 溯源清单");
+            _log(Loc.F("scanned", total, stamped, already));
+            if (signals) _log(Loc.S("signals_zip"));
             return zipPath;
         }
 
@@ -202,7 +366,7 @@ namespace MitnaSealGui
             string year = DateTime.Now.Year.ToString();
             string site = (siteUrl ?? "").Trim().TrimEnd('/');
             string policyUrl = site.Length > 0 ? site + "/LICENSE" : "";
-            _log("主金丝雀: " + canary);
+            _log(Loc.S("canary") + canary);
 
             string signalsTarget = null;
             int total = 0, stamped = 0, already = 0;
@@ -220,7 +384,7 @@ namespace MitnaSealGui
                         total++;
                         string tag = rootName + "/" + RelPath(full, f);
                         if (StampOneInPlace(f, tag, canary, holder, year, fileRecs)) stamped++;
-                        else if (HasMark(f)) already++;
+                        else already += HasMark(f) ? 1 : 0;
                     }
                 }
                 else if (File.Exists(full))
@@ -228,7 +392,7 @@ namespace MitnaSealGui
                     if (signalsTarget == null) signalsTarget = Path.GetDirectoryName(full);
                     total++;
                     if (StampOneInPlace(full, Path.GetFileName(full), canary, holder, year, fileRecs)) stamped++;
-                    else if (HasMark(full)) already++;
+                    else already += HasMark(full) ? 1 : 0;
                 }
             }
 
@@ -244,8 +408,8 @@ namespace MitnaSealGui
                     BuildProvenance(holder, year, canary, total, stamped, already, fileRecs), new UTF8Encoding(false));
             }
 
-            _log(string.Format("已扫描 {0} 个文件：盖章 {1}，已盖过 {2}", total, stamped, already));
-            if (signals) _log("mitna-signals/ 与 MITNA-PROVENANCE.json 已写入: " + signalsTarget);
+            _log(Loc.F("scanned2", total, stamped, already));
+            if (signals) _log(Loc.F("signals_inplace", signalsTarget));
             return signalsTarget ?? paths[0];
         }
 
@@ -254,13 +418,13 @@ namespace MitnaSealGui
         bool StampOneInPlace(string file, string tagSource, string canary, string holder, string year, List<string> recs)
         {
             byte[] data;
-            try { data = File.ReadAllBytes(file); } catch (Exception ex) { _log("跳过（读不了）: " + file + " — " + ex.Message); return false; }
+            try { data = File.ReadAllBytes(file); } catch (Exception ex) { _log(Loc.F("skip_read", file, ex.Message)); return false; }
             byte[] outData; string token, before, after; bool wasAlready;
             bool changed = TryStamp(data, Path.GetFileName(file), tagSource, canary, holder, year,
                                     out outData, out token, out before, out after, out wasAlready);
             if (!changed) return false;
             try { File.WriteAllBytes(file, outData); }
-            catch (Exception ex) { _log("写入失败: " + file + " — " + ex.Message); return false; }
+            catch (Exception ex) { _log(Loc.F("write_fail", file, ex.Message)); return false; }
             recs.Add(string.Format("    \"{0}\": {{ \"token\": \"{1}\", \"sha256_before\": \"{2}\", \"sha256_after\": \"{3}\" }}",
                 JsonEscape(tagSource.Replace('\\', '/')), token, before, after));
             return true;
@@ -495,7 +659,7 @@ namespace MitnaSealGui
         {
             StringBuilder sb = new StringBuilder();
             sb.Append("{\n");
-            sb.Append("  \"tool\": \"MITNA Seal GUI 1.0\",\n");
+            sb.Append("  \"tool\": \"MITNA Seal Machine 1.1\",\n");
             sb.Append("  \"license\": \"MITNA 1.0\",\n");
             sb.Append("  \"spdx\": \"").Append(Spdx).Append("\",\n");
             sb.Append("  \"holder\": \"").Append(JsonEscape(holder)).Append("\",\n");
@@ -527,64 +691,141 @@ namespace MitnaSealGui
     public class MainForm : Form
     {
         Panel dropPanel;
+        PictureBox picLogo;
         TextBox txtHolder, txtSite, txtLog;
-        Label lblHolder, lblSite, lblLog;
         CheckBox chkInPlace, chkSignals;
         Button btnFiles, btnFolder, btnOpen;
+        Font fBrand, fApp, fSub, fHolder, fHint, fCheck, fBtn, fBig, fDropSub, fDropClick, fLog, fLabel, fBox;
+        Image logoImg = null;
+
         string lastOutput = null;
         bool busy = false;
         bool hot = false;
         bool sitePlaceholder = true;
 
-        static readonly Color Bg = Color.FromArgb(15, 23, 32);
-        static readonly Color PanelBg = Color.FromArgb(22, 33, 45);
-        static readonly Color PanelHot = Color.FromArgb(26, 52, 62);
-        static readonly Color Accent = Color.FromArgb(49, 208, 170);
-        static readonly Color TextCol = Color.FromArgb(230, 237, 243);
-        static readonly Color Muted = Color.FromArgb(138, 153, 168);
-        static readonly Color InputBg = Color.FromArgb(11, 18, 24);
-        static readonly Color BtnBg = Color.FromArgb(34, 48, 62);
-
-        Font fTitle, fBig, fMid, fSmall, fBtn, fLog;
+        // 配色取自 MITNA logo：#00E2FF / #002F36
+        static readonly Color Bg = Color.FromArgb(0, 27, 32);
+        static readonly Color PanelBg = Color.FromArgb(0, 46, 55);
+        static readonly Color PanelHot = Color.FromArgb(0, 64, 76);
+        static readonly Color Accent = Color.FromArgb(0, 226, 255);
+        static readonly Color OnAccent = Color.FromArgb(0, 47, 54);
+        static readonly Color TextCol = Color.FromArgb(230, 251, 255);
+        static readonly Color Muted = Color.FromArgb(143, 191, 201);
+        static readonly Color InputBg = Color.FromArgb(0, 36, 43);
+        static readonly Color BtnBg = Color.FromArgb(10, 59, 69);
 
         public MainForm()
         {
-            Text = "MITNA 盖章机 1.0";
-            ClientSize = new Size(620, 648);
+            string appName = Loc.S("app");
+            string sub1 = Loc.S("sub1");
+            string sub2 = Loc.S("sub2");
+            string sHolder = Loc.S("holder");
+            string sHolderHint = Loc.S("holder_hint");
+            string sSite = Loc.S("site");
+            string sSitePh = Loc.S("site_ph");
+            string sChkInPlace = Loc.S("chk_inplace");
+            string sChkSignals = Loc.S("chk_signals");
+            string sBtnFiles = Loc.S("btn_files");
+            string sBtnFolder = Loc.S("btn_folder");
+            string sBtnOpen = Loc.S("btn_open");
+            string sLog = Loc.S("log");
+
+            Text = Loc.S("win");
+            ClientSize = new Size(620, 664);
             BackColor = Bg;
             ForeColor = TextCol;
-            Font = new Font("Microsoft YaHei UI", 9.5f);
+            Font = new Font(Loc.UiFamily, 9.5f);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
+            if (Loc.Rtl) { RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; }
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            fTitle = new Font("Microsoft YaHei UI", 23f, FontStyle.Bold);
-            fBig = new Font("Microsoft YaHei UI", 20f, FontStyle.Bold);
-            fMid = new Font("Microsoft YaHei UI", 10f);
-            fSmall = new Font("Microsoft YaHei UI", 9f);
-            fBtn = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
-            fLog = new Font("Consolas", 9f);
+            fBrand = Fonts.Ui("MITNA", 23f, FontStyle.Bold);
+            fApp = Fonts.Ui(appName, 12.5f, FontStyle.Bold);
+            fSub = new Font(Loc.UiFamily, 9f);
+            fLabel = new Font(Loc.UiFamily, 9.5f);
+            fHolder = new Font(Loc.UiFamily, 9.5f);
+            fHint = new Font(Loc.UiFamily, 8.5f);
+            fCheck = new Font(Loc.UiFamily, 9.5f);
+            fBtn = new Font(Loc.UiFamily, 9.5f, FontStyle.Bold);
+            // 文本框用系统已安装字体对象（不用名字查找，避免原生 EDIT 控件拿到内嵌的 Lexend Zetta 导致字太宽被截断）
+            fBox = new Font(Program.InstalledFamily(Loc.UiFamily), 9.5f);
+            fLog = new Font(Program.InstalledFamily(Loc.UiFamily), 9f);
+            fBig = Fonts.Ui(Loc.S("drop_main"), 20f, FontStyle.Bold);
+            fDropSub = Fonts.Ui(Loc.S("drop_sub"), 10f, FontStyle.Regular);
+            fDropClick = Fonts.Ui(Loc.S("drop_click"), 9f, FontStyle.Regular);
 
-            Label lblTitle = new Label();
-            lblTitle.Text = "MITNA 盖章机";
-            lblTitle.Font = fTitle;
-            lblTitle.ForeColor = TextCol;
-            lblTitle.AutoSize = true;
-            lblTitle.Location = new Point(26, 16);
-            Controls.Add(lblTitle);
+            // 内嵌 logo
+            try
+            {
+                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
+                {
+                    if (s != null)
+                    {
+                        using (MemoryStream ms = new MemoryStream())
+                        {
+                            s.CopyTo(ms);
+                            ms.Position = 0;
+                            logoImg = Image.FromStream(ms);
+                        }
+                    }
+                }
+            }
+            catch { logoImg = null; }
 
-            Label lblSub = new Label();
-            lblSub.Text = "把源代码文件或文件夹拖进来，松手即自动盖章 · 纯本地运行，不联网、不调用 AI";
-            lblSub.Font = fMid;
-            lblSub.ForeColor = Muted;
-            lblSub.AutoSize = true;
-            lblSub.Location = new Point(30, 64);
-            Controls.Add(lblSub);
+            picLogo = new PictureBox();
+            picLogo.Location = new Point(24, 14);
+            picLogo.Size = new Size(116, 93);
+            picLogo.SizeMode = PictureBoxSizeMode.Zoom;
+            picLogo.BackColor = Bg;
+            if (logoImg != null) picLogo.Image = logoImg;
+            picLogo.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                if (logoImg == null)
+                {
+                    using (SolidBrush b = new SolidBrush(Accent))
+                    using (Font f = Fonts.Ui("MITNA", 16f, FontStyle.Bold))
+                        pe.Graphics.DrawString("MITNA", f, b, new PointF(2, 26));
+                }
+            };
+            Controls.Add(picLogo);
+
+            Label lblBrand = new Label();
+            lblBrand.Text = "MITNA";
+            lblBrand.Font = fBrand;
+            lblBrand.ForeColor = Accent;
+            lblBrand.AutoSize = true;
+            lblBrand.Location = new Point(152, 14);
+            Controls.Add(lblBrand);
+
+            Label lblApp = new Label();
+            lblApp.Text = appName;
+            lblApp.Font = fApp;
+            lblApp.ForeColor = TextCol;
+            lblApp.AutoSize = true;
+            lblApp.Location = new Point(155, 52);
+            Controls.Add(lblApp);
+
+            Label lblSub1 = new Label();
+            lblSub1.Text = sub1;
+            lblSub1.Font = fSub;
+            lblSub1.ForeColor = Muted;
+            lblSub1.AutoSize = true;
+            lblSub1.Location = new Point(155, 79);
+            Controls.Add(lblSub1);
+
+            Label lblSub2 = new Label();
+            lblSub2.Text = sub2;
+            lblSub2.Font = fSub;
+            lblSub2.ForeColor = Muted;
+            lblSub2.AutoSize = true;
+            lblSub2.Location = new Point(155, 97);
+            Controls.Add(lblSub2);
 
             dropPanel = new Panel();
-            dropPanel.Location = new Point(28, 96);
-            dropPanel.Size = new Size(564, 208);
+            dropPanel.Location = new Point(28, 128);
+            dropPanel.Size = new Size(564, 192);
             dropPanel.BackColor = PanelBg;
             dropPanel.AllowDrop = true;
             dropPanel.Cursor = Cursors.Hand;
@@ -600,36 +841,36 @@ namespace MitnaSealGui
             DragLeave += OnDragLeave;
             DragDrop += OnDragDrop;
 
-            lblHolder = new Label();
-            lblHolder.Text = "版权署名";
-            lblHolder.Font = fMid;
+            Label lblHolder = new Label();
+            lblHolder.Text = sHolder;
+            lblHolder.Font = fLabel;
             lblHolder.ForeColor = TextCol;
             lblHolder.AutoSize = true;
-            lblHolder.Location = new Point(30, 330);
+            lblHolder.Location = new Point(30, 338);
             Controls.Add(lblHolder);
 
-            txtHolder = MakeTextBox(118, 326, 218);
+            txtHolder = MakeTextBox(126, 334, 206);
             txtHolder.Text = "username-xusir";
             Controls.Add(txtHolder);
 
             Label lh = new Label();
-            lh.Text = "（写进版权行的名字，网名也行）";
-            lh.Font = fSmall;
+            lh.Text = sHolderHint;
+            lh.Font = fHint;
             lh.ForeColor = Muted;
             lh.AutoSize = true;
-            lh.Location = new Point(346, 331);
+            lh.Location = new Point(336, 339);
             Controls.Add(lh);
 
-            lblSite = new Label();
-            lblSite.Text = "网站地址";
-            lblSite.Font = fMid;
+            Label lblSite = new Label();
+            lblSite.Text = sSite;
+            lblSite.Font = fLabel;
             lblSite.ForeColor = TextCol;
             lblSite.AutoSize = true;
-            lblSite.Location = new Point(30, 368);
+            lblSite.Location = new Point(30, 376);
             Controls.Add(lblSite);
 
-            txtSite = MakeTextBox(118, 364, 424);
-            txtSite.Text = "（可选，例如 https://example.com）";
+            txtSite = MakeTextBox(126, 372, 416);
+            txtSite.Text = sSitePh;
             txtSite.ForeColor = Muted;
             txtSite.GotFocus += delegate
             {
@@ -640,48 +881,48 @@ namespace MitnaSealGui
                 if (txtSite.Text.Trim().Length == 0)
                 {
                     sitePlaceholder = true;
-                    txtSite.Text = "（可选，例如 https://example.com）";
+                    txtSite.Text = sSitePh;
                     txtSite.ForeColor = Muted;
                 }
             };
             Controls.Add(txtSite);
 
-            chkInPlace = MakeCheck("直接改写原文件（不勾选 = 输出 zip，原件不动）", 30, 402);
+            chkInPlace = MakeCheck(sChkInPlace, 30, 408);
             Controls.Add(chkInPlace);
-            chkSignals = MakeCheck("同时生成 mitna-signals 信号文件与 MITNA-PROVENANCE.json", 30, 430);
+            chkSignals = MakeCheck(sChkSignals, 30, 436);
             chkSignals.Checked = true;
             Controls.Add(chkSignals);
 
-            btnFiles = MakeButton("选择文件…", 28, 466, 120, 38, false);
+            btnFiles = MakeButton(sBtnFiles, 28, 472, 142, 38, false);
             btnFiles.Click += delegate { if (!busy) PickFiles(); };
             Controls.Add(btnFiles);
 
-            btnFolder = MakeButton("选择文件夹…", 158, 466, 130, 38, false);
+            btnFolder = MakeButton(sBtnFolder, 178, 472, 152, 38, false);
             btnFolder.Click += delegate { if (!busy) PickFolder(); };
             Controls.Add(btnFolder);
 
-            btnOpen = MakeButton("打开输出位置", 442, 466, 150, 38, true);
+            btnOpen = MakeButton(sBtnOpen, 406, 472, 186, 38, true);
             btnOpen.Enabled = false;
             btnOpen.Click += delegate { OpenOutput(); };
             Controls.Add(btnOpen);
 
-            lblLog = new Label();
-            lblLog.Text = "日志";
-            lblLog.Font = fSmall;
+            Label lblLog = new Label();
+            lblLog.Text = sLog;
+            lblLog.Font = fHint;
             lblLog.ForeColor = Muted;
             lblLog.AutoSize = true;
-            lblLog.Location = new Point(30, 518);
+            lblLog.Location = new Point(30, 524);
             Controls.Add(lblLog);
 
             txtLog = new TextBox();
-            txtLog.Location = new Point(30, 540);
-            txtLog.Size = new Size(562, 90);
+            txtLog.Location = new Point(30, 546);
+            txtLog.Size = new Size(562, 96);
             txtLog.Multiline = true;
             txtLog.ReadOnly = true;
             txtLog.ScrollBars = ScrollBars.Vertical;
             txtLog.BorderStyle = BorderStyle.None;
             txtLog.BackColor = InputBg;
-            txtLog.ForeColor = Color.FromArgb(184, 199, 214);
+            txtLog.ForeColor = Color.FromArgb(184, 226, 234);
             txtLog.Font = fLog;
             Controls.Add(txtLog);
         }
@@ -694,7 +935,7 @@ namespace MitnaSealGui
             t.BorderStyle = BorderStyle.FixedSingle;
             t.BackColor = InputBg;
             t.ForeColor = TextCol;
-            t.Font = new Font("Microsoft YaHei UI", 10f);
+            t.Font = fBox;
             return t;
         }
 
@@ -703,11 +944,12 @@ namespace MitnaSealGui
             CheckBox c = new CheckBox();
             c.Text = text;
             c.Location = new Point(x, y);
-            c.AutoSize = true;
+            c.AutoSize = false;
+            c.Size = new Size(562, 24);
             c.ForeColor = TextCol;
             c.BackColor = Bg;
             c.FlatStyle = FlatStyle.Flat;
-            c.Font = fMid;
+            c.Font = fCheck;
             return c;
         }
 
@@ -721,7 +963,7 @@ namespace MitnaSealGui
             b.FlatAppearance.BorderSize = 0;
             b.Font = fBtn;
             b.BackColor = primary ? Accent : BtnBg;
-            b.ForeColor = primary ? Color.FromArgb(6, 18, 26) : TextCol;
+            b.ForeColor = primary ? OnAccent : TextCol;
             b.Cursor = Cursors.Hand;
             b.TabStop = false;
             return b;
@@ -744,16 +986,15 @@ namespace MitnaSealGui
                 g.DrawPath(pen, gp);
             }
 
+            TextFormatFlags baseFlags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
+            if (Loc.Rtl) baseFlags |= TextFormatFlags.RightToLeft;
             int w = dropPanel.Width;
-            Rectangle r1 = new Rectangle(0, 44, w, 44);
-            Rectangle r2 = new Rectangle(0, 100, w, 26);
-            Rectangle r3 = new Rectangle(0, 138, w, 26);
-            TextRenderer.DrawText(g, "拖到这里", fBig, r1, TextCol,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, "支持文件夹、多个文件；松开鼠标立即盖章", fMid, r2, Muted,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, "或点击此处选择文件夹", fSmall, r3, Accent,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            Rectangle r1 = new Rectangle(0, 36, w, 42);
+            Rectangle r2 = new Rectangle(0, 92, w, 26);
+            Rectangle r3 = new Rectangle(0, 128, w, 26);
+            TextRenderer.DrawText(g, Loc.S("drop_main"), fBig, r1, TextCol, baseFlags);
+            TextRenderer.DrawText(g, Loc.S("drop_sub"), fDropSub, r2, Muted, baseFlags);
+            TextRenderer.DrawText(g, Loc.S("drop_click"), fDropClick, r3, Accent, baseFlags);
         }
 
         static GraphicsPath RoundRect(Rectangle r, int radius)
@@ -791,7 +1032,7 @@ namespace MitnaSealGui
         {
             hot = false;
             dropPanel.Invalidate();
-            if (busy) { AppendLog("正在处理中，请稍候…"); return; }
+            if (busy) { AppendLog(Loc.S("busy")); return; }
             if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
             string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
             if (files != null && files.Length > 0) StartWork(files);
@@ -803,9 +1044,9 @@ namespace MitnaSealGui
         {
             using (OpenFileDialog d = new OpenFileDialog())
             {
-                d.Title = "选择要盖章的源代码文件（可多选）";
+                d.Title = Loc.S("dlg_files");
                 d.Multiselect = true;
-                d.Filter = "代码文件|*.py;*.js;*.ts;*.tsx;*.jsx;*.java;*.cs;*.c;*.cpp;*.h;*.hpp;*.go;*.rs;*.html;*.css;*.md;*.bat;*.ps1;*.sh;*.vb;*.kt;*.swift;*.lua;*.sql;*.xml|所有文件|*.*";
+                d.Filter = Loc.S("filter");
                 if (d.ShowDialog(this) == DialogResult.OK) StartWork(d.FileNames);
             }
         }
@@ -814,7 +1055,7 @@ namespace MitnaSealGui
         {
             using (FolderBrowserDialog d = new FolderBrowserDialog())
             {
-                d.Description = "选择要盖章的项目文件夹";
+                d.Description = Loc.S("dlg_folder");
                 d.ShowNewFolderButton = false;
                 if (d.ShowDialog(this) == DialogResult.OK && !string.IsNullOrEmpty(d.SelectedPath))
                     StartWork(new string[] { d.SelectedPath });
@@ -829,7 +1070,7 @@ namespace MitnaSealGui
                 if (File.Exists(lastOutput)) Process.Start("explorer.exe", "/select,\"" + lastOutput + "\"");
                 else if (Directory.Exists(lastOutput)) Process.Start("explorer.exe", "\"" + lastOutput + "\"");
             }
-            catch (Exception ex) { AppendLog("打不开: " + ex.Message); }
+            catch (Exception ex) { AppendLog(Loc.F("open_fail", ex.Message)); }
         }
 
         // ── 执行 ──
@@ -845,7 +1086,7 @@ namespace MitnaSealGui
             bool inPlace = chkInPlace.Checked;
             bool signals = chkSignals.Checked;
             txtLog.Clear();
-            AppendLog("开始处理 " + paths.Length + " 项…");
+            AppendLog(Loc.F("start", paths.Length));
 
             Thread t = new Thread(delegate()
             {
@@ -859,7 +1100,7 @@ namespace MitnaSealGui
                     {
                         lastOutput = outPath;
                         btnOpen.Enabled = true;
-                        AppendLog("完成 ✔ " + (inPlace ? "已原地盖章: " : "输出: ") + outPath);
+                        AppendLog(inPlace ? Loc.F("done_inplace", outPath) : Loc.F("done_zip", outPath));
                         busy = false;
                         SetBusyUi(false);
                     });
@@ -868,7 +1109,7 @@ namespace MitnaSealGui
                 {
                     Post(delegate
                     {
-                        AppendLog("出错: " + ex.Message);
+                        AppendLog(Loc.F("err", ex.Message));
                         busy = false;
                         SetBusyUi(false);
                     });
