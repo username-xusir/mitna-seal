@@ -691,28 +691,30 @@ namespace MitnaSealGui
     public class MainForm : Form
     {
         Panel dropPanel;
-        PictureBox picLogo;
         TextBox txtHolder, txtSite, txtLog;
         CheckBox chkInPlace, chkSignals;
         Button btnFiles, btnFolder, btnOpen;
         Font fBrand, fApp, fSub, fHolder, fHint, fCheck, fBtn, fBig, fDropSub, fDropClick, fLog, fLabel, fBox;
-        Image logoImg = null;
 
         string lastOutput = null;
         bool busy = false;
         bool hot = false;
         bool sitePlaceholder = true;
 
-        // 配色取自 MITNA logo：#00E2FF / #002F36
-        static readonly Color Bg = Color.FromArgb(0, 27, 32);
-        static readonly Color PanelBg = Color.FromArgb(0, 46, 55);
-        static readonly Color PanelHot = Color.FromArgb(0, 64, 76);
-        static readonly Color Accent = Color.FromArgb(0, 226, 255);
-        static readonly Color OnAccent = Color.FromArgb(0, 47, 54);
-        static readonly Color TextCol = Color.FromArgb(230, 251, 255);
-        static readonly Color Muted = Color.FromArgb(143, 191, 201);
-        static readonly Color InputBg = Color.FromArgb(0, 36, 43);
-        static readonly Color BtnBg = Color.FromArgb(10, 59, 69);
+        // 极度简约黑白配色（无 logo、无彩色、无描边）
+        static readonly Color Bg = Color.FromArgb(255, 255, 255);
+        static readonly Color PanelBg = Color.FromArgb(244, 244, 244);
+        static readonly Color PanelHot = Color.FromArgb(230, 230, 230);
+        static readonly Color Accent = Color.Black;
+        static readonly Color OnAccent = Color.White;
+        static readonly Color TextCol = Color.FromArgb(17, 17, 17);
+        static readonly Color Muted = Color.FromArgb(120, 120, 120);
+        static readonly Color InputBg = Color.White;
+        static readonly Color BtnBg = Color.FromArgb(238, 238, 238);
+        static readonly Color BtnHover = Color.FromArgb(224, 224, 224);
+        static readonly Color BtnDown = Color.FromArgb(210, 210, 210);
+        static readonly Color LogBg = Color.FromArgb(246, 246, 246);
+        static readonly Color LogText = Color.FromArgb(64, 64, 64);
 
         public MainForm()
         {
@@ -756,47 +758,12 @@ namespace MitnaSealGui
             fDropSub = Fonts.Ui(Loc.S("drop_sub"), 10f, FontStyle.Regular);
             fDropClick = Fonts.Ui(Loc.S("drop_click"), 9f, FontStyle.Regular);
 
-            // 内嵌 logo
-            try
-            {
-                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
-                {
-                    if (s != null)
-                    {
-                        using (MemoryStream ms = new MemoryStream())
-                        {
-                            s.CopyTo(ms);
-                            ms.Position = 0;
-                            logoImg = Image.FromStream(ms);
-                        }
-                    }
-                }
-            }
-            catch { logoImg = null; }
-
-            picLogo = new PictureBox();
-            picLogo.Location = new Point(24, 14);
-            picLogo.Size = new Size(116, 93);
-            picLogo.SizeMode = PictureBoxSizeMode.Zoom;
-            picLogo.BackColor = Bg;
-            if (logoImg != null) picLogo.Image = logoImg;
-            picLogo.Paint += delegate(object s, PaintEventArgs pe)
-            {
-                if (logoImg == null)
-                {
-                    using (SolidBrush b = new SolidBrush(Accent))
-                    using (Font f = Fonts.Ui("MITNA", 16f, FontStyle.Bold))
-                        pe.Graphics.DrawString("MITNA", f, b, new PointF(2, 26));
-                }
-            };
-            Controls.Add(picLogo);
-
             Label lblBrand = new Label();
             lblBrand.Text = "MITNA";
             lblBrand.Font = fBrand;
-            lblBrand.ForeColor = Accent;
+            lblBrand.ForeColor = TextCol;
             lblBrand.AutoSize = true;
-            lblBrand.Location = new Point(152, 14);
+            lblBrand.Location = new Point(28, 14);
             Controls.Add(lblBrand);
 
             Label lblApp = new Label();
@@ -804,7 +771,7 @@ namespace MitnaSealGui
             lblApp.Font = fApp;
             lblApp.ForeColor = TextCol;
             lblApp.AutoSize = true;
-            lblApp.Location = new Point(155, 52);
+            lblApp.Location = new Point(30, 52);
             Controls.Add(lblApp);
 
             Label lblSub1 = new Label();
@@ -812,7 +779,7 @@ namespace MitnaSealGui
             lblSub1.Font = fSub;
             lblSub1.ForeColor = Muted;
             lblSub1.AutoSize = true;
-            lblSub1.Location = new Point(155, 79);
+            lblSub1.Location = new Point(30, 79);
             Controls.Add(lblSub1);
 
             Label lblSub2 = new Label();
@@ -820,7 +787,7 @@ namespace MitnaSealGui
             lblSub2.Font = fSub;
             lblSub2.ForeColor = Muted;
             lblSub2.AutoSize = true;
-            lblSub2.Location = new Point(155, 97);
+            lblSub2.Location = new Point(30, 97);
             Controls.Add(lblSub2);
 
             dropPanel = new Panel();
@@ -902,9 +869,9 @@ namespace MitnaSealGui
             Controls.Add(btnFolder);
 
             btnOpen = MakeButton(sBtnOpen, 406, 472, 186, 38, true);
-            btnOpen.Enabled = false;
             btnOpen.Click += delegate { OpenOutput(); };
             Controls.Add(btnOpen);
+            RefreshOpenBtn();
 
             Label lblLog = new Label();
             lblLog.Text = sLog;
@@ -921,10 +888,18 @@ namespace MitnaSealGui
             txtLog.ReadOnly = true;
             txtLog.ScrollBars = ScrollBars.Vertical;
             txtLog.BorderStyle = BorderStyle.None;
-            txtLog.BackColor = InputBg;
-            txtLog.ForeColor = Color.FromArgb(184, 226, 234);
+            txtLog.BackColor = LogBg;
+            txtLog.ForeColor = LogText;
             txtLog.Font = fLog;
             Controls.Add(txtLog);
+        }
+
+        void RefreshOpenBtn()
+        {
+            bool on = !string.IsNullOrEmpty(lastOutput) && !busy;
+            btnOpen.Enabled = on;
+            btnOpen.BackColor = on ? Color.Black : Color.FromArgb(232, 232, 232);
+            btnOpen.ForeColor = on ? Color.White : Color.FromArgb(160, 160, 160);
         }
 
         TextBox MakeTextBox(int x, int y, int w)
@@ -941,7 +916,7 @@ namespace MitnaSealGui
 
         CheckBox MakeCheck(string text, int x, int y)
         {
-            CheckBox c = new CheckBox();
+            CheckBox c = new MonoCheck();
             c.Text = text;
             c.Location = new Point(x, y);
             c.AutoSize = false;
@@ -949,8 +924,47 @@ namespace MitnaSealGui
             c.ForeColor = TextCol;
             c.BackColor = Bg;
             c.FlatStyle = FlatStyle.Flat;
+            c.FlatAppearance.BorderSize = 0;
+            c.FlatAppearance.CheckedBackColor = Bg;
+            c.FlatAppearance.MouseOverBackColor = Bg;
+            c.FlatAppearance.MouseDownBackColor = Bg;
             c.Font = fCheck;
+            c.Cursor = Cursors.Hand;
             return c;
+        }
+
+        // 纯黑白自绘复选框：黑底白勾 / 空心方框，不跟随系统主题色
+        class MonoCheck : CheckBox
+        {
+            protected override void OnPaint(PaintEventArgs pe)
+            {
+                Graphics g = pe.Graphics;
+                g.Clear(Bg);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle box = new Rectangle(1, (Height - 15) / 2, 15, 15);
+                using (GraphicsPath gp = RoundRect(box, 4))
+                {
+                    if (Checked)
+                    {
+                        using (SolidBrush b = new SolidBrush(Color.Black)) g.FillPath(b, gp);
+                        using (Pen p = new Pen(Color.White, 1.9f))
+                        {
+                            p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
+                            g.DrawLines(p, new PointF[] {
+                                new PointF(box.X + 3.4f, box.Y + 7.6f),
+                                new PointF(box.X + 6.6f, box.Y + 10.8f),
+                                new PointF(box.X + 11.6f, box.Y + 4.6f) });
+                        }
+                    }
+                    else
+                    {
+                        using (Pen p = new Pen(Color.FromArgb(165, 165, 165), 1.3f)) g.DrawPath(p, gp);
+                    }
+                }
+                Rectangle tr = new Rectangle(24, 0, Width - 24, Height);
+                TextRenderer.DrawText(g, Text, Font, tr, Enabled ? TextCol : Muted,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+            }
         }
 
         Button MakeButton(string text, int x, int y, int w, int h, bool primary)
@@ -964,8 +978,13 @@ namespace MitnaSealGui
             b.Font = fBtn;
             b.BackColor = primary ? Accent : BtnBg;
             b.ForeColor = primary ? OnAccent : TextCol;
+            b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(45, 45, 45) : BtnHover;
+            b.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(70, 70, 70) : BtnDown;
             b.Cursor = Cursors.Hand;
             b.TabStop = false;
+            // 药丸形状：圆角半径 = 高度的一半，无描边
+            using (GraphicsPath gp = RoundRect(new Rectangle(0, 0, w, h), h / 2))
+                b.Region = new Region(gp);
             return b;
         }
 
@@ -975,16 +994,13 @@ namespace MitnaSealGui
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(hot ? PanelHot : PanelBg);
+            g.Clear(Bg);
 
-            Rectangle r = new Rectangle(6, 6, dropPanel.Width - 13, dropPanel.Height - 13);
-            using (GraphicsPath gp = RoundRect(r, 16))
-            using (Pen pen = new Pen(Accent, 2f))
-            {
-                pen.DashStyle = DashStyle.Dash;
-                pen.DashPattern = new float[] { 6f, 4f };
-                g.DrawPath(pen, gp);
-            }
+            // 浅灰圆角面板，无描边
+            Rectangle pr = new Rectangle(0, 0, dropPanel.Width - 1, dropPanel.Height - 1);
+            using (GraphicsPath panelPath = RoundRect(pr, 18))
+            using (SolidBrush fill = new SolidBrush(hot ? PanelHot : PanelBg))
+                g.FillPath(fill, panelPath);
 
             TextFormatFlags baseFlags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
             if (Loc.Rtl) baseFlags |= TextFormatFlags.RightToLeft;
@@ -994,7 +1010,7 @@ namespace MitnaSealGui
             Rectangle r3 = new Rectangle(0, 128, w, 26);
             TextRenderer.DrawText(g, Loc.S("drop_main"), fBig, r1, TextCol, baseFlags);
             TextRenderer.DrawText(g, Loc.S("drop_sub"), fDropSub, r2, Muted, baseFlags);
-            TextRenderer.DrawText(g, Loc.S("drop_click"), fDropClick, r3, Accent, baseFlags);
+            TextRenderer.DrawText(g, Loc.S("drop_click"), fDropClick, r3, TextCol, baseFlags);
         }
 
         static GraphicsPath RoundRect(Rectangle r, int radius)
@@ -1099,10 +1115,10 @@ namespace MitnaSealGui
                     Post(delegate
                     {
                         lastOutput = outPath;
-                        btnOpen.Enabled = true;
                         AppendLog(inPlace ? Loc.F("done_inplace", outPath) : Loc.F("done_zip", outPath));
                         busy = false;
                         SetBusyUi(false);
+                        RefreshOpenBtn();
                     });
                 }
                 catch (Exception ex)
@@ -1127,6 +1143,7 @@ namespace MitnaSealGui
             txtSite.Enabled = !b;
             chkInPlace.Enabled = !b;
             chkSignals.Enabled = !b;
+            RefreshOpenBtn();
         }
 
         void Post(Action a)
