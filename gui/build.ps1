@@ -1,36 +1,22 @@
-# Build MITNA 盖章机.exe — needs only the C# compiler that ships with .NET Framework 4.x (Windows 10/11 built-in)
+# Build MITNA盖章机.exe — needs only the C# compiler that ships with .NET Framework 4.x (Windows 10/11 built-in)
+# 嵌入资源：assets/LexendZetta.ttf（英文/数字字体）、assets/logo-256.png（窗口 logo）、gui/app.ico（exe 图标）
 $ErrorActionPreference = "Stop"
+$gui = $PSScriptRoot
+$assets = Join-Path (Split-Path $gui -Parent) "assets"
 $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) { throw "csc.exe not found: $csc" }
 $fx = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319"
 
-# Generate app.ico if missing
-if (-not (Test-Path (Join-Path $PSScriptRoot "app.ico"))) {
-    Add-Type -AssemblyName System.Drawing
-    $bmp = New-Object System.Drawing.Bitmap 64, 64
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.SmoothingMode = 'AntiAlias'
-    $g.TextRenderingHint = 'AntiAliasGridFit'
-    $g.Clear([System.Drawing.Color]::FromArgb(15, 23, 32))
-    $r = New-Object System.Drawing.Rectangle 4, 4, 56, 56
-    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $d = 20
-    $path.AddArc($r.X, $r.Y, $d, $d, 180, 90); $path.AddArc($r.Right - $d, $r.Y, $d, $d, 270, 90)
-    $path.AddArc($r.Right - $d, $r.Bottom - $d, $d, $d, 0, 90); $path.AddArc($r.X, $r.Bottom - $d, $d, $d, 90, 90)
-    $path.CloseFigure()
-    $g.DrawPath((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(49, 208, 170)), 3.5), $path)
-    $font = New-Object System.Drawing.Font("Microsoft YaHei UI", 26, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-    $sf = New-Object System.Drawing.StringFormat
-    $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
-    $g.DrawString("章", $font, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF 0, 2, 64, 64), $sf)
-    $g.Dispose()
-    $ico = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
-    $fs = [IO.File]::Create((Join-Path $PSScriptRoot "app.ico")); $ico.Save($fs); $fs.Close()
+foreach ($need in @("LexendZetta.ttf", "logo-256.png")) {
+    if (-not (Test-Path (Join-Path $assets $need))) { throw "missing asset: $assets\$need" }
 }
+if (-not (Test-Path (Join-Path $gui "app.ico"))) { throw "missing icon: $gui\app.ico" }
 
-$out = Join-Path $PSScriptRoot "MITNA盖章机.exe"
-& $csc /nologo /codepage:65001 /target:winexe /optimize+ /platform:anycpu "/out:$out" "/win32icon:$(Join-Path $PSScriptRoot 'app.ico')" `
+$out = Join-Path $gui "MITNA盖章机.exe"
+& $csc /nologo /codepage:65001 /target:winexe /optimize+ /platform:anycpu "/out:$out" "/win32icon:$(Join-Path $gui 'app.ico')" `
+    "/resource:$(Join-Path $assets 'LexendZetta.ttf'),LexendZetta.ttf" `
+    "/resource:$(Join-Path $assets 'logo-256.png'),logo.png" `
     /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
-    "/r:$fx\System.IO.Compression.dll" (Join-Path $PSScriptRoot "Program.cs")
+    "/r:$fx\System.IO.Compression.dll" (Join-Path $gui "Program.cs")
 if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
-Write-Host "built: $out ($((Get-Item $out).Length) bytes)"
+Write-Host "built: $out ($((Get-Item -LiteralPath $out).Length) bytes)"
