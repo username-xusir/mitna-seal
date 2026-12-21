@@ -19,16 +19,17 @@
 - 勾选「直接改写原文件」：原地把许可头盖进源文件
 - 「版权署名」「网站地址」两栏可改；也可以点「选择文件… / 选择文件夹…」
 
-免安装、单文件（约 280 KB，依赖 Windows 自带的 .NET Framework 4.x，字体/logo/图标已内嵌在 exe 里）。源码在 `gui/Program.cs`，`gui/build.ps1` 一条命令即可用系统自带的 `csc.exe` 重新编译（需要 `assets/LexendZetta.ttf`、`assets/logo-256.png` 与 `gui/app.ico`）。exe 见本仓库 Releases。
+免安装、单文件（约 260 KB，依赖 Windows 自带的 .NET Framework 4.x，字体/图标已内嵌在 exe 里）。源码在 `gui/Program.cs`，`gui/build.ps1` 一条命令即可用系统自带的 `csc.exe` 重新编译（需要 `assets/LexendZetta.ttf` 与 `gui/app.ico`）。exe 见本仓库 Releases。
 
 ### 界面外观
 
-- **配色取自 logo**：主色 `#00E2FF` 青色、`#002F36` 深描边（窗口底色 `#001B20`、面板 `#002E37`、正文 `#E6FBFF`）。
-- **Logo**：`assets/logo.svg`（矢量原件）→ `logo-448.png` / `logo-256.png` / `gui/app.ico`，同时是 exe 图标与窗口左上角图徽。
-- **字体**：英文、数字与品牌字用 **Lexend Zetta**（`assets/LexendZetta.ttf`，SIL OFL 1.1，许可证见 `assets/LexendZetta-OFL.txt`）。
+- **极度简约黑白**：纯白底 `#FFFFFF`、纯黑字 `#111111`、浅灰面板 `#F4F4F4`，窗口里没有任何 logo 图徽和彩色装饰，配色只有黑、白和中性灰。
+- **按钮**：无描边、药丸形状（圆角半径 = 高度一半）；主按钮纯黑底白字，次按钮浅灰底黑字。
+- **复选框**：自绘的纯黑白样式（黑底白勾 / 细灰空心框），不跟随 Windows 主题强调色。
+- **字体**：品牌字与拉丁 UI 用 **Lexend Zetta**（`assets/LexendZetta.ttf`，SIL OFL 1.1，许可证见 `assets/LexendZetta-OFL.txt`）；文本框和日志框用系统字体保证输入清晰。
 - **多语言**：按系统界面语言自动在 简体中文 / English / Français / Русский / Español / العربية 之间切换，其余语言回退英文；也可用 `--lang zh|en|fr|ru|es|ar` 手动指定。
 - **字体回退说明**：Google Fonts 官方发布的 Lexend Zetta 只包含拉丁字形，不含中文、西里尔、阿拉伯字形，所以非拉丁文字会自动用系统字体显示（中文 → Microsoft YaHei UI，其余 → Segoe UI），标题/按钮/输入框不会被拉伸或乱码。
-- 阿拉伯语界面保持从左到右的控件布局（整窗镜像会把 logo 和 "MITNA" 字标翻反），阿拉伯文字由系统 bidi 引擎正确连写、从右向左显示。
+- 阿拉伯语界面保持从左到右的控件布局（整窗镜像会把标题和布局弄乱），阿拉伯文字由系统 bidi 引擎正确连写、从右向左显示。
 
 ## 命令行用法
 
