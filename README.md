@@ -2,9 +2,24 @@
 
 [MITNA 1.0](https://github.com/username-xusir/MITNA) 配套的**水印流水线**：给一个项目目录加上许可头、金丝雀令牌和 AI 爬虫信号文件，再打成一个带溯源清单的发布包。
 
-纯 Python 标准库 · 不调用任何 AI · 确定性执行 · 只加注释，不改变软件功能。
+纯本地运行 · 不调用任何 AI · 确定性执行 · 只加注释，不改变软件功能。两种形态：
 
-## 用法
+- **图形版 `MITNA盖章机.exe`**（Windows，拖拽即用，见下）
+- **命令行 `mitna-seal.py`**（跨平台，Python 3 标准库）
+
+## 图形版：MITNA 盖章机.exe（Windows，拖拽即用）
+
+![MITNA 盖章机](gui/screenshot.png)
+
+把**源代码文件或文件夹直接拖进窗口**，松开鼠标就自动盖章：
+
+- 默认模式：不碰原文件，在同级目录输出 `<项目名>-mitna-<id>.zip`（含 `mitna-signals/` 与 `MITNA-PROVENANCE.json`）
+- 勾选「直接改写原文件」：原地把许可头盖进源文件
+- 「版权署名」「网站地址」两栏可改；也可以点「选择文件… / 选择文件夹…」
+
+免安装、单文件（约 37 KB，依赖 Windows 自带的 .NET Framework 4.x）。源码在 `gui/Program.cs`，`gui/build.ps1` 一条命令即可用系统自带的 `csc.exe` 重新编译。exe 见本仓库 Releases。
+
+## 命令行用法
 
 ```bash
 # 打水印并生成发布包（默认不修改原目录）
